@@ -1,5 +1,5 @@
 import type { InfrastructureKind } from "@carto-rinf/shared-types";
-import { ERA, TIME_PREFIX, uopidPrefixFor, validNow } from "./queries.js";
+import { assertSafeCountryPrefix, ERA, TIME_PREFIX, uopidPrefixFor, validNow } from "./queries.js";
 
 const CLASS_BY_KIND: Record<InfrastructureKind, string> = {
   "level-crossings": "era:LevelCrossing",
@@ -40,14 +40,27 @@ SELECT ?s (SAMPLE(?wktX) AS ?wkt) (SAMPLE(?enLabel) AS ?labelEn) (SAMPLE(?anyLab
 } GROUP BY ?s`;
 }
 
-/** The named graphs holding a country's operational points — i.e. its
- *  infrastructure managers' graphs, read from RINF itself (~0.6s) rather
- *  than from ERA's dataset explorer, so the infrastructure layers don't
- *  depend on a second upstream service being up. */
+/** The named graphs holding any of a country's operational points, with
+ *  how many operational points each holds per uopid prefix, read from RINF
+ *  itself (~1 s) rather than from ERA's dataset explorer, so the
+ *  infrastructure layers don't depend on a second upstream service being
+ *  up. The counts say which country owns each graph (see
+ *  ownedProviderGraphs): an infrastructure manager's graph can also hold a
+ *  neighbour's points. "EU" border points belong to no country, so they
+ *  aren't counted. */
 export function buildProviderGraphsQuery(countryCode: string): string {
+  const prefix = uopidPrefixFor(countryCode);
+  assertSafeCountryPrefix(prefix);
   return `PREFIX era: <${ERA}>
-SELECT DISTINCT ?g WHERE {
+SELECT ?g ?prefix (COUNT(DISTINCT ?op) AS ?n) WHERE {
+  {
+    SELECT DISTINCT ?g WHERE {
+      GRAPH ?g { ?own a era:OperationalPoint ; era:uopid ?ownUopid . }
+      FILTER(STRSTARTS(?ownUopid, "${prefix}"))
+    }
+  }
   GRAPH ?g { ?op a era:OperationalPoint ; era:uopid ?u . }
-  FILTER(STRSTARTS(?u, "${uopidPrefixFor(countryCode)}"))
-}`;
+  BIND(SUBSTR(?u, 1, 2) AS ?prefix)
+  FILTER(?prefix != "EU")
+} GROUP BY ?g ?prefix`;
 }
