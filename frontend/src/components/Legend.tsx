@@ -17,7 +17,7 @@ import {
   presentOpTypeKeys,
 } from "../map/opTypeColors";
 import { INFRA_LABELS, INFRA_SHAPES, SHAPE_PATHS } from "../map/infrastructureMarkers";
-import { tallyWifi, WIFI_KEYS, WIFI_LABELS, type WifiKey } from "../map/wifi";
+import { isRecordedWifi, tallyWifi, WIFI_HIGHLIGHT_COLOR, WIFI_KEYS, WIFI_LABELS, type WifiKey } from "../map/wifi";
 
 /** The marker shape of an infrastructure layer, as drawn on the map. */
 export function InfraShape({ kind, size = 12 }: { kind: InfrastructureKind; size?: number }) {
@@ -416,6 +416,26 @@ function WifiSection({
               </button>
             );
           })}
+          {isRecordedWifi(filter) && (
+            <div
+              style={{ display: "flex", gap: 6, alignItems: "flex-start", fontSize: 10.5, color: "var(--text-subtle)", marginTop: 2 }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  display: "inline-block",
+                  width: 10,
+                  height: 10,
+                  marginTop: 1,
+                  borderRadius: "50%",
+                  background: `${WIFI_HIGHLIGHT_COLOR}55`,
+                  border: `2px solid ${WIFI_HIGHLIGHT_COLOR}`,
+                  flexShrink: 0,
+                }}
+              />
+              <span>Highlighted in pink on the map, and listed top left with their Wikidata and RINF links.</span>
+            </div>
+          )}
           {filter && (
             <button
               onClick={() => onFilter(null)}

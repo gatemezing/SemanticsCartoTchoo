@@ -41,7 +41,13 @@ import {
   opTypeColorMatchExpression,
   withOpTypeKey,
 } from "./opTypeColors";
-import { type WifiKey, wifiFilterExpression, withWifiKey } from "./wifi";
+import {
+  type WifiKey,
+  WIFI_HIGHLIGHT_COLOR,
+  wifiFilterExpression,
+  wifiHighlightExpression,
+  withWifiKey,
+} from "./wifi";
 import {
   buildInfrastructurePopup,
   buildPrimaryLocationPopup,
@@ -131,9 +137,14 @@ const infraPointsSource = (kind: InfrastructureKind) => `infra-${kind}-points`;
 const infraShapesSource = (kind: InfrastructureKind) => `infra-${kind}-shapes`;
 const infraMarkerLayer = (kind: InfrastructureKind) => `infra-${kind}-markers`;
 
+/** The halo under the points a Wi-Fi filter keeps, so a handful of
+ *  stations can be found at country zoom: the same points, none when the
+ *  filter is off or is "no Wi-Fi data". */
+const WIFI_HIGHLIGHT_LAYER = "wifi-highlight-layer";
+
 /** The MapLibre layers that make up each user-facing layer toggle. */
 const MAP_LAYERS: Record<LayerId, string[]> = {
-  "operational-points": ["operational-points-layer"],
+  "operational-points": ["operational-points-layer", WIFI_HIGHLIGHT_LAYER],
   "sections-of-line": [
     "sections-of-line-casing",
     "sections-of-line-layer",
@@ -264,6 +275,10 @@ function operationalPointsData(
 /** Both point filters at once: the legend's hidden types and the Wi-Fi. */
 function operationalPointsFilter(hiddenOpTypeKeys: Set<string>, wifiFilter: WifiKey | null): unknown[] {
   return ["all", hiddenOpTypeKeysFilterExpression(hiddenOpTypeKeys), wifiFilterExpression(wifiFilter)];
+}
+
+function wifiHighlightFilter(hiddenOpTypeKeys: Set<string>, wifiFilter: WifiKey | null): unknown[] {
+  return ["all", hiddenOpTypeKeysFilterExpression(hiddenOpTypeKeys), wifiHighlightExpression(wifiFilter)];
 }
 
 export function MapView({
@@ -496,6 +511,20 @@ export function MapView({
         data: operationalPointsData(latestData.current.operationalPoints, latestData.current.opWikidata),
       });
       map.addLayer({
+        id: WIFI_HIGHLIGHT_LAYER,
+        type: "circle",
+        source: OPERATIONAL_POINTS_SOURCE,
+        filter: expr(wifiHighlightFilter(latestData.current.hiddenOpTypeKeys, latestData.current.wifiFilter)),
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 9, 12, 17],
+          "circle-color": WIFI_HIGHLIGHT_COLOR,
+          "circle-opacity": 0.3,
+          "circle-stroke-color": WIFI_HIGHLIGHT_COLOR,
+          "circle-stroke-width": 3,
+          "circle-stroke-opacity": 0.9,
+        },
+      });
+      map.addLayer({
         id: "operational-points-layer",
         type: "circle",
         source: OPERATIONAL_POINTS_SOURCE,
@@ -516,6 +545,7 @@ export function MapView({
       const markerLayers = INFRASTRUCTURE_KINDS.map(infraMarkerLayer);
       const aboveSections = [
         "operational-points-layer",
+        WIFI_HIGHLIGHT_LAYER,
         "tunnels-layer",
         "primary-locations-layer",
         ...markerLayers,
@@ -530,6 +560,13 @@ export function MapView({
       }
 
       map.on("click", "operational-points-layer", (e: MapLayerMouseEvent) => {
+        const uopid = e.features?.[0]?.properties?.uopid;
+        if (typeof uopid === "string") onSelectRef.current(uopid);
+      });
+      // A halo stands for the point it surrounds: a click on its rim
+      // selects that point (a click on the point itself is handled above).
+      map.on("click", WIFI_HIGHLIGHT_LAYER, (e: MapLayerMouseEvent) => {
+        if (map.queryRenderedFeatures(e.point, { layers: ["operational-points-layer"] }).length > 0) return;
         const uopid = e.features?.[0]?.properties?.uopid;
         if (typeof uopid === "string") onSelectRef.current(uopid);
       });
@@ -697,6 +734,7 @@ export function MapView({
       "operational-points-layer",
       expr(operationalPointsFilter(hiddenOpTypeKeys, wifiFilter)),
     );
+    mapRef.current.setFilter(WIFI_HIGHLIGHT_LAYER, expr(wifiHighlightFilter(hiddenOpTypeKeys, wifiFilter)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hiddenOpTypeKeys, wifiFilter]);
 

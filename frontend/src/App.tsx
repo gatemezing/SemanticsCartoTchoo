@@ -31,6 +31,7 @@ import { LoadingOverlay } from "./components/LoadingOverlay";
 import { OptionalLayerWarning } from "./components/OptionalLayerWarning";
 import { SearchBox } from "./components/SearchBox";
 import { WifiDialog } from "./components/WifiDialog";
+import { WifiStationList } from "./components/WifiStationList";
 import {
   Toolbar,
   statusText,
@@ -47,7 +48,7 @@ import {
 } from "./export/download";
 import { PARAMETER_LABELS, parameterValueText, scaleFor } from "./map/dataColors";
 import { INFRA_LABELS } from "./map/infrastructureMarkers";
-import type { WifiKey } from "./map/wifi";
+import { boundsOfStations, isRecordedWifi, type WifiKey, wifiStations } from "./map/wifi";
 import {
   MapView,
   PRIMARY_LOCATIONS_MIN_ZOOM,
@@ -266,6 +267,14 @@ export function App() {
     return colourScale.entries.map((e) => ({ ...e, count: counts.get(e.key) ?? 0 }));
   }, [colourScale, sectionColourOf, sectionsOfLine.data]);
 
+  // The points the Wi-Fi filter keeps, listed so each can be found, with
+  // its Wikidata and RINF links.
+  const wifiEntries = useMemo(
+    () => (operationalPoints.data ? wifiStations(operationalPoints.data, opWikidata.data, wifiFilter) : []),
+    [operationalPoints.data, opWikidata.data, wifiFilter],
+  );
+  const opWikidataStatus = opWikidata.isError ? "error" : opWikidata.isLoading ? "loading" : "ready";
+
   const sectionIris = useMemo(
     () => new Set(sectionsOfLine.data?.features.map((f) => f.properties.rinfUri) ?? []),
     [sectionsOfLine.data],
@@ -348,7 +357,7 @@ export function App() {
     });
   };
 
-  const handleCountryChange = (newCode: string) => {
+  const handleCountryChange = (newCode: string, nextWifiFilter: WifiKey | null = wifiFilter) => {
     setCountry(newCode);
     setSelection(null);
     // A type hidden in one country's legend shouldn't silently stay hidden
@@ -373,6 +382,7 @@ export function App() {
         openRailwayMap,
         shownInfrastructure,
         colourBy,
+        wifiFilter: nextWifiFilter,
       }),
     );
   };
@@ -420,6 +430,14 @@ export function App() {
   }, []);
 
   const selectResource = (iri: string) => setSelection({ kind: "resource", iri });
+
+  /** From the Europe-wide count: one country's stations with this Wi-Fi,
+   *  filtered and listed on the map. */
+  const showWifiStations = (code: string, wifi: WifiKey) => {
+    setDialog(null);
+    setWifiFilter(wifi);
+    if (code !== country) handleCountryChange(code, wifi);
+  };
 
   const exports: ExportAction[] = [
     {
@@ -572,7 +590,7 @@ export function App() {
             sectionsColoured={sectionColourOf !== null}
             wifi={{
               stations: opWikidata.data,
-              status: opWikidata.isError ? "error" : opWikidata.isLoading ? "loading" : "ready",
+              status: opWikidataStatus,
               filter: wifiFilter,
               onFilter: setWifiFilter,
               countryStations: wifiSummary.data?.countries.find((c) => c.code === country)?.stations,
@@ -603,6 +621,24 @@ export function App() {
                 error={sectionParameters.error ? (sectionParameters.error as Error).message : null}
                 onRetry={() => sectionParameters.refetch()}
                 onClose={() => setColourBy(null)}
+              />
+            )}
+            {isRecordedWifi(wifiFilter) && (
+              <WifiStationList
+                wifi={wifiFilter}
+                entries={wifiEntries}
+                status={opWikidataStatus}
+                countryLabel={countryLabel}
+                selectedUopid={selection?.kind === "operational-point" ? selection.uopid : null}
+                onSelect={(entry) => {
+                  setSelection({ kind: "operational-point", uopid: entry.uopid });
+                  setFlyTo({ lon: entry.lon, lat: entry.lat, nonce: Date.now() });
+                }}
+                onZoomAll={() => {
+                  const bounds = boundsOfStations(wifiEntries);
+                  if (bounds) setFitBounds({ bounds, nonce: Date.now() });
+                }}
+                onClose={() => setWifiFilter(null)}
               />
             )}
             {optionalLayerFailures.length > 0 && (
@@ -659,6 +695,7 @@ export function App() {
             <WifiDialog
               summary={wifiSummary}
               currentCountry={country}
+              onShow={showWifiStations}
               onClose={() => setDialog(null)}
             />
           )}
