@@ -1,4 +1,9 @@
-import type { OperationalPointWikidataMap, WifiAccess } from "@carto-rinf/shared-types";
+import type {
+  FieldValue,
+  OperationalPointWikidata,
+  OperationalPointWikidataMap,
+  WifiAccess,
+} from "@carto-rinf/shared-types";
 
 /** What the Wi-Fi filter keys on: the Wi-Fi access recorded in Wikidata for
  *  the station matched to a point, or "no-data" when no station matched or
@@ -42,6 +47,66 @@ export function withWifiKey<P extends { uopid: string }>(
 /** A MapLibre filter keeping only points with this Wi-Fi key; null keeps all. */
 export function wifiFilterExpression(wifi: WifiKey | null): unknown[] {
   return wifi ? ["==", ["get", "wifiKey"], wifi] : ["boolean", true];
+}
+
+/** The halo around the points a Wi-Fi filter keeps. Pink, because gold
+ *  already means "primary location matched to Wikidata" on the map, and
+ *  purple "primary location". */
+export const WIFI_HIGHLIGHT_COLOR = "#db2777";
+
+/** Whether a filter picks out points with a Wikidata station to link:
+ *  every key but "no-data". */
+export function isRecordedWifi(wifi: WifiKey | null): wifi is WifiAccess {
+  return wifi !== null && wifi !== "no-data";
+}
+
+/** The points ringed on the map while filtering: those of the filter, when
+ *  it picks out Wikidata stations. "No Wi-Fi data" covers most points, so
+ *  ringing them all would highlight nothing. */
+export function wifiHighlightExpression(wifi: WifiKey | null): unknown[] {
+  return isRecordedWifi(wifi) ? ["==", ["get", "wifiKey"], wifi] : ["boolean", false];
+}
+
+/** One point listed under a Wi-Fi filter, with what its row links to. */
+export interface WifiStationEntry {
+  uopid: string;
+  /** RINF's name for the point, else its uopid. */
+  name: string;
+  /** The operational point's RINF IRI, for its describe page. */
+  rinfUri: string;
+  lon: number;
+  lat: number;
+  station: OperationalPointWikidata;
+}
+
+/** The points whose matched Wikidata station records this Wi-Fi, once each,
+ *  by name: the same points the filter leaves on the map and the legend
+ *  counts. Empty for "no-data", which has no station to link. */
+export function wifiStations(
+  points: GeoJSON.FeatureCollection<GeoJSON.Point, { uopid: string; rinfUri: string; name: FieldValue<string> }>,
+  stations: OperationalPointWikidataMap | undefined,
+  wifi: WifiKey | null,
+): WifiStationEntry[] {
+  if (!isRecordedWifi(wifi) || !stations) return [];
+  const seen = new Set<string>();
+  const out: WifiStationEntry[] = [];
+  for (const f of points.features) {
+    const { uopid, rinfUri, name } = f.properties;
+    const station = stations[uopid];
+    if (seen.has(uopid) || station?.wifi !== wifi) continue;
+    seen.add(uopid);
+    const [lon, lat] = f.geometry.coordinates;
+    out.push({ uopid, name: name.status === "value" ? name.value : uopid, rinfUri, lon, lat, station });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.uopid.localeCompare(b.uopid));
+}
+
+/** [west, south, east, north] around the listed points; null for none. */
+export function boundsOfStations(entries: readonly WifiStationEntry[]): [number, number, number, number] | null {
+  if (entries.length === 0) return null;
+  const lons = entries.map((e) => e.lon);
+  const lats = entries.map((e) => e.lat);
+  return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
 }
 
 export interface WifiTally {

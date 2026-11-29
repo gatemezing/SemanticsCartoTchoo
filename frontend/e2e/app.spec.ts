@@ -88,6 +88,36 @@ test.describe("map", () => {
     await expect(page.getByRole("cell", { name: "France" })).toBeVisible();
   });
 
+  test("the filtered stations are listed with their Wikidata IRI and RINF describe page", async ({ page, isMobile }) => {
+    test.skip(isMobile, "list checked on desktop");
+    await page.goto("/LU/49.62000,6.10000,9.00/?wifi=free");
+    const list = page.getByRole("region", { name: "Free Wi-Fi stations" });
+    await expect(list.getByText("Free Wi-Fi in Luxembourg (1)")).toBeVisible();
+    await expect(list.getByRole("link", { name: "wd:Q4884848" })).toHaveAttribute(
+      "href",
+      "http://www.wikidata.org/entity/Q4884848",
+    );
+    await expect(list.getByRole("link", { name: "RINF describe" })).toHaveAttribute(
+      "href",
+      `https://rinf.data.era.europa.eu/describe#${encodeURIComponent("http://data.europa.eu/949/operationalPoint/49df3d7981")}`,
+    );
+    // A name goes to the point and selects it, keeping the filter.
+    await list.getByRole("button", { name: "Belval-Université" }).click();
+    await expect(page).toHaveURL(/\/LU\/[^/]+\/LUBUn\?wifi=free$/);
+    await list.getByRole("button", { name: "Stop filtering by Wi-Fi" }).click();
+    await expect(list).toBeHidden();
+    await expect(page).not.toHaveURL(/wifi=/);
+  });
+
+  test("a count in the Europe-wide dialog opens those stations on the map", async ({ page, isMobile }) => {
+    test.skip(isMobile, "dialog checked on desktop");
+    await page.goto("/LU/49.62000,6.10000,9.00/");
+    await page.getByRole("button", { name: "117 in Europe ›" }).click();
+    await page.getByTitle("Show Luxembourg's stations with free wi-fi on the map").click();
+    await expect(page.getByRole("region", { name: "Free Wi-Fi stations" })).toBeVisible();
+    await expect(page).toHaveURL(/[?&]wifi=free/);
+  });
+
   test("the Layers menu says why primary locations aren't visible yet", async ({ page, isMobile }) => {
     test.skip(isMobile, "toolbar menus checked on desktop");
     await page.goto("/LU/49.62000,6.10000,6.00/");

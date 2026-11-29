@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { WIFI_ACCESS_VALUES, type WifiCounts, type WifiSummary } from "@carto-rinf/shared-types";
+import { WIFI_ACCESS_VALUES, type WifiAccess, type WifiCounts, type WifiSummary } from "@carto-rinf/shared-types";
+import { WIFI_LABELS } from "../map/wifi";
 import { Modal } from "./Modal";
 
 const cell = { padding: "4px 8px", borderBottom: "1px solid var(--divider)", textAlign: "left" as const };
@@ -8,16 +9,55 @@ const num = { ...cell, textAlign: "right" as const, fontVariantNumeric: "tabular
 const recorded = (c: WifiCounts) => WIFI_ACCESS_VALUES.reduce((n, v) => n + c[v], 0);
 const fmt = (n: number) => n.toLocaleString();
 
+/** A count that opens those stations on the map, filtered and listed. */
+function CountButton({
+  count,
+  country,
+  wifi,
+  onShow,
+  bold,
+}: {
+  count: number;
+  country: { code: string; label: string };
+  wifi: WifiAccess;
+  onShow: (code: string, wifi: WifiAccess) => void;
+  bold?: boolean;
+}) {
+  if (count === 0) return <>{fmt(count)}</>;
+  return (
+    <button
+      onClick={() => onShow(country.code, wifi)}
+      title={`Show ${country.label}'s stations with ${WIFI_LABELS[wifi].toLowerCase()} on the map`}
+      style={{
+        padding: 0,
+        border: "none",
+        background: "none",
+        cursor: "pointer",
+        font: "inherit",
+        fontWeight: bold ? 700 : 400,
+        color: "var(--link)",
+        textDecoration: "underline",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {fmt(count)}
+    </button>
+  );
+}
+
 /** "How many stations have free Wi-Fi in Europe, according to Wikidata?"
  *  The answer first, then the per-country breakdown, then exactly how it's
- *  counted and the query to re-run it. */
+ *  counted and the query to re-run it. Each count opens those stations on
+ *  the map. */
 export function WifiDialog({
   summary,
   currentCountry,
+  onShow,
   onClose,
 }: {
   summary: UseQueryResult<WifiSummary>;
   currentCountry: string;
+  onShow: (code: string, wifi: WifiAccess) => void;
   onClose: () => void;
 }) {
   return (
@@ -32,12 +72,20 @@ export function WifiDialog({
           Couldn't count: {(summary.error as Error).message}
         </p>
       )}
-      {summary.data && <SummaryBody summary={summary.data} currentCountry={currentCountry} />}
+      {summary.data && <SummaryBody summary={summary.data} currentCountry={currentCountry} onShow={onShow} />}
     </Modal>
   );
 }
 
-function SummaryBody({ summary, currentCountry }: { summary: WifiSummary; currentCountry: string }) {
+function SummaryBody({
+  summary,
+  currentCountry,
+  onShow,
+}: {
+  summary: WifiSummary;
+  currentCountry: string;
+  onShow: (code: string, wifi: WifiAccess) => void;
+}) {
   const { stations, wikidata } = summary.total;
   const shown = summary.countries.filter((c) => recorded(c.stations) > 0 || recorded(c.wikidata) > 0);
   const none = summary.countries.filter((c) => !shown.includes(c));
@@ -52,6 +100,9 @@ function SummaryBody({ summary, currentCountry }: { summary: WifiSummary; curren
         {fmt(stations.available)} and paid Wi-Fi for {fmt(stations.paid)}. It records free Wi-Fi on{" "}
         {fmt(wikidata.free)} items with a station code in these countries; the rest aren't matched to a RINF
         station.
+      </p>
+      <p style={{ color: "var(--text-secondary)", fontSize: 12 }}>
+        Click a count to see those stations on the map, listed with their Wikidata item and RINF record.
       </p>
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12 }}>
@@ -71,10 +122,18 @@ function SummaryBody({ summary, currentCountry }: { summary: WifiSummary; curren
             {shown.map((c) => (
               <tr key={c.code} style={c.code === currentCountry ? { background: "var(--divider)" } : undefined}>
                 <td style={cell}>{c.label}</td>
-                <td style={{ ...num, fontWeight: 700 }}>{fmt(c.stations.free)}</td>
-                <td style={num}>{fmt(c.stations.paid)}</td>
-                <td style={num}>{fmt(c.stations.available)}</td>
-                <td style={num}>{fmt(c.stations.none)}</td>
+                <td style={{ ...num, fontWeight: 700 }}>
+                  <CountButton count={c.stations.free} country={c} wifi="free" onShow={onShow} bold />
+                </td>
+                <td style={num}>
+                  <CountButton count={c.stations.paid} country={c} wifi="paid" onShow={onShow} />
+                </td>
+                <td style={num}>
+                  <CountButton count={c.stations.available} country={c} wifi="available" onShow={onShow} />
+                </td>
+                <td style={num}>
+                  <CountButton count={c.stations.none} country={c} wifi="none" onShow={onShow} />
+                </td>
                 <td style={{ ...num, color: "var(--text-muted)" }}>{fmt(c.wikidata.free)}</td>
               </tr>
             ))}
