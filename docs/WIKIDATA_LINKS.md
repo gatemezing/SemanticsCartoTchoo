@@ -192,6 +192,58 @@ The station-facts table counts every matched primary location. The Wi-Fi table c
 - **Liechtenstein shows Austria's tunnels.** Tunnels and other infrastructure are scoped by the infrastructure manager's named graph ([providerGraphs.ts](../backend/src/routes/providerGraphs.ts)). Liechtenstein's line is run by ÖBB, so its tunnel layer returns all 219 Austrian tunnels (the first is near Vienna). This is a bug in the RINF layer, not in the Wikidata links.
 - **A Wikidata failure looks like zero.** When a Wikidata call fails, enrichment degrades silently to "no match" for 5 minutes ([service.ts](../backend/src/wikidata/service.ts)). That's the intended behaviour for the map, but a reader can't tell a failed call from a real zero. Here, Latvia read 0 matches until it was checked by hand.
 
+## Free Wi-Fi in one federated query
+
+The app counts stations with free Wi-Fi in steps: one Wikidata query, one RINF query per country, then matching in code ([wifiSummary.ts](../backend/src/wikidata/wifiSummary.ts)). The query below is a cross-check that does most of it in one request. Run it on [Wikidata's query service](https://query.wikidata.org/): it reads RINF through `SERVICE`. It uses the app's station definition (`era:opType` 10, 20 or 70) and its first two join keys.
+
+```sparql
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX era: <http://data.europa.eu/949/>
+SELECT (COUNT(DISTINCT ?pl) AS ?stationsWithFreeWifi) WHERE {
+  VALUES ?country { wd:Q183 wd:Q142 wd:Q36 wd:Q213 wd:Q39 wd:Q38 wd:Q29 wd:Q218 wd:Q28 wd:Q40 wd:Q31 wd:Q34 wd:Q214 wd:Q33
+                    wd:Q45 wd:Q55 wd:Q224 wd:Q35 wd:Q20 wd:Q219 wd:Q215 wd:Q27 wd:Q41 wd:Q37 wd:Q191 wd:Q32 wd:Q211 wd:Q347 }
+  {
+    # Join key 1: primary location code (P12783) = era:primaryLocationCode
+    ?item wdt:P17 ?country ; wdt:P2848 wd:Q1543615 ; wdt:P12783 ?plc .
+    SERVICE <https://graph.data.era.europa.eu/repositories/rinf-plus> {
+      ?pl era:primaryLocationCode ?plc .
+      ?op era:primaryLocation ?pl ; a era:OperationalPoint ; era:opType ?t .
+      FILTER(REGEX(STR(?t), "/op-types/(OperationalPointTypes/)?(10|20|70)$"))
+    }
+  } UNION {
+    # Join key 2: ERA ID (P11631) = era:uopid
+    ?item wdt:P17 ?country ; wdt:P2848 wd:Q1543615 ; wdt:P11631 ?eraId .
+    SERVICE <https://graph.data.era.europa.eu/repositories/rinf-plus> {
+      ?op era:uopid ?eraId ; era:primaryLocation ?pl ; a era:OperationalPoint ; era:opType ?t .
+      FILTER(REGEX(STR(?t), "/op-types/(OperationalPointTypes/)?(10|20|70)$"))
+    }
+  }
+}
+```
+
+On **2026-12-08** it returned **108** stations in about 10 s, against the app's 118 (grouped by `?country` for this table):
+
+| Country | App (2026-11-28) | Federated query (2026-12-08) |
+|---|--:|--:|
+| France | 71 | 71 |
+| Hungary | 18 | 18 |
+| Germany | 14 | 14 |
+| Austria | 5 | 3 |
+| Switzerland | 4 | 1 |
+| Bulgaria | 4 | 0 |
+| Luxembourg | 1 | 1 |
+| Spain | 1 | 0 |
+| **All** | **118** | **108** |
+
+The whole gap is in Austria, Switzerland, Bulgaria and Spain, where most stations match on the UIC code (see the stations table above). The query leaves out three of the app's rules:
+
+- **The UIC station code (P722).** That match needs the country's UIC prefix and a check that the item lies within 1 km of RINF's position, which is hard to write across two endpoints.
+- **The current-validity filter on RINF.**
+- **The strongest key per station.** Here a station counts if either key leads to an item with free Wi-Fi. The app uses only the item of the strongest key.
+
+**Run it on Wikidata, not on ERA.** The ERA endpoint (GraphDB) supports `SERVICE` too, but Wikidata refuses its calls for lacking a proper User-Agent ([T400119](https://phabricator.wikimedia.org/T400119)). From ERA, the same count works against QLever's copy of Wikidata (`https://qlever.dev/api/wikidata`) and also gives 108, but that copy isn't the live data. All three behaviours were tested on 2026-12-08.
+
 ## Re-running the measurement
 
 Start the backend (`npm run dev:backend`), then for each country code read the endpoints listed at the top and count `properties.wikidata` on each feature, grouped by `matchedBy`. Run the countries one at a time, because Wikidata's query service rate-limits hard. Check the backend log for `Wikidata … unavailable` before trusting a zero.
