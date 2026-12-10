@@ -49,11 +49,16 @@ export function registerInfrastructureRoute(app: FastifyInstance): void {
       );
       // Only bridges have a Wikidata counterpart worth matching, and only
       // when RINF has any (Wikidata isn't asked for an empty layer).
-      const data =
-        kind === "bridges" && rinf.features.length > 0
-          ? enrichOnce(rinf, await getWikidataStructures("bridge", country), enrichBridges)
-          : rinf;
-      const body: ApiEnvelope<InfrastructureCollection> = { status: "ok", data };
+      if (kind === "bridges" && rinf.features.length > 0) {
+        const wikidata = await getWikidataStructures("bridge", country);
+        const body: ApiEnvelope<InfrastructureCollection> = {
+          status: "ok",
+          data: enrichOnce(rinf, wikidata.value, enrichBridges),
+          ...(wikidata.unavailable && { wikidata: "unavailable" }),
+        };
+        return body;
+      }
+      const body: ApiEnvelope<InfrastructureCollection> = { status: "ok", data: rinf };
       return body;
     } catch (err) {
       return replyWithError(request, reply, err, `Unexpected server error while loading ${kind}`);

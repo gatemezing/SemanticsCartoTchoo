@@ -9,6 +9,7 @@ import type {
   TunnelsCollection,
 } from "@carto-rinf/shared-types";
 import {
+  type Enriched,
   fetchCountries,
   fetchInfrastructure,
   fetchOperationalPoints,
@@ -29,6 +30,7 @@ import { Legend } from "./components/Legend";
 import { LineProfilePanel } from "./components/LineProfilePanel";
 import { LoadingOverlay } from "./components/LoadingOverlay";
 import { OptionalLayerWarning } from "./components/OptionalLayerWarning";
+import { WikidataWarning } from "./components/WikidataWarning";
 import { SearchBox } from "./components/SearchBox";
 import { WifiDialog } from "./components/WifiDialog";
 import { WifiStationList } from "./components/WifiStationList";
@@ -80,6 +82,11 @@ const EMPTY_PRIMARY_LOCATIONS: PrimaryLocationsCollection = {
   features: [],
 };
 const NO_SECTIONS: string[] = [];
+/** How often a layer whose Wikidata facts are missing asks again: the
+ *  backend's own retry window after a Wikidata failure. */
+const WIKIDATA_RETRY_MS = 5 * 60 * 1000;
+const retryWhileWikidataUnavailable = (query: { state: { data?: Enriched<unknown> } }) =>
+  query.state.data?.wikidataUnavailable ? WIKIDATA_RETRY_MS : false;
 
 function selectionFromRoute(route: RouteState): Selection | null {
   if (route.uopid) return { kind: "operational-point", uopid: route.uopid };
@@ -170,22 +177,30 @@ export function App() {
   // their failure degrades to "map without that layer", not a full-page
   // error blocking a country that's otherwise working fine. No retry: a
   // server-side timeout just fails the same way again.
+  // When Wikidata didn't answer, they're asked again on the backend's
+  // retry schedule, so its facts come back without a reload.
   const tunnels = useQuery({
     queryKey: ["tunnels", country],
     queryFn: () => fetchTunnels(country),
     retry: false,
+    refetchInterval: retryWhileWikidataUnavailable,
   });
   const primaryLocations = useQuery({
     queryKey: ["primary-locations", country],
     queryFn: () => fetchPrimaryLocations(country),
     retry: false,
+    refetchInterval: retryWhileWikidataUnavailable,
   });
+  const tunnelsData = tunnels.data?.data;
+  const primaryLocationsData = primaryLocations.data?.data;
   // Wikidata enrichment for the Wi-Fi filter: like the layers above, a
-  // failure only costs the filter, never the map.
+  // failure only costs the filter, never the map. The backend answers 503
+  // when Wikidata didn't answer, so this asks again on the same schedule.
   const opWikidata = useQuery({
     queryKey: ["op-wikidata", country],
     queryFn: () => fetchOperationalPointWikidata(country),
     retry: false,
+    refetchInterval: (query) => (query.state.status === "error" ? WIKIDATA_RETRY_MS : false),
   });
   // Europe-wide station counts: one cached request, also the source of the
   // legend's per-country station count, so the two always agree.
@@ -201,6 +216,7 @@ export function App() {
       queryKey: ["infrastructure", kind, country],
       queryFn: () => fetchInfrastructure(kind, country),
       retry: false,
+      refetchInterval: retryWhileWikidataUnavailable,
     })),
   });
   const sectionParameters = useQuery({
@@ -218,7 +234,7 @@ export function App() {
   const infrastructure = useMemo(() => {
     const result: Partial<Record<InfrastructureKind, InfrastructureCollection>> = {};
     shownInfrastructure.forEach((kind, i) => {
-      const data = infrastructureQueries[i]?.data;
+      const data = infrastructureQueries[i]?.data?.data;
       if (data) result[kind] = data;
     });
     return result;
@@ -229,13 +245,22 @@ export function App() {
   const infrastructureStatus: InfrastructureStatus = {};
   shownInfrastructure.forEach((kind, i) => {
     const q = infrastructureQueries[i];
-    infrastructureStatus[kind] = q?.error ? "error" : q?.data ? q.data.features.length : "loading";
+    infrastructureStatus[kind] = q?.error ? "error" : q?.data ? q.data.data.features.length : "loading";
   });
 
   const optionalLayerFailures = [
     tunnels.error && "Tunnels",
     primaryLocations.error && "Primary locations",
     ...shownInfrastructure.map((kind) => infrastructureStatus[kind] === "error" && INFRA_LABELS[kind]),
+  ].filter((x): x is string => Boolean(x));
+  // Layers loaded without their Wikidata facts because Wikidata didn't
+  // answer: said on the map, so it doesn't read as "nothing matched".
+  const wikidataMissing = [
+    primaryLocations.data?.wikidataUnavailable && "stations",
+    tunnels.data?.wikidataUnavailable && "tunnels",
+    ...shownInfrastructure.map(
+      (kind, i) => infrastructureQueries[i]?.data?.wikidataUnavailable && INFRA_LABELS[kind].toLowerCase(),
+    ),
   ].filter((x): x is string => Boolean(x));
 
   // "Colour by": one scale per (parameter data, theme), applied by IRI.
@@ -460,12 +485,12 @@ export function App() {
           sectionsOfLineCsv(sectionsOfLine.data),
         ),
     },
-    ...(tunnels.data
+    ...(tunnelsData
       ? [
           {
             label: "Tunnels (CSV)",
             run: () =>
-              downloadText(`rinf-${country}-tunnels.csv`, "text/csv", tunnelsCsv(tunnels.data)),
+              downloadText(`rinf-${country}-tunnels.csv`, "text/csv", tunnelsCsv(tunnelsData)),
           },
         ]
       : []),
@@ -478,8 +503,8 @@ export function App() {
           combinedGeoJson({
             "operational-points": operationalPoints.data!,
             "sections-of-line": sectionsOfLine.data!,
-            ...(tunnels.data && { tunnels: tunnels.data }),
-            ...(primaryLocations.data && { "primary-locations": primaryLocations.data }),
+            ...(tunnelsData && { tunnels: tunnelsData }),
+            ...(primaryLocationsData && { "primary-locations": primaryLocationsData }),
             ...infrastructure,
           }),
         ),
@@ -494,11 +519,11 @@ export function App() {
   // Layers menu says which of these is why nothing shows yet.
   const featureStatus = (q: { error: unknown; data?: { features: unknown[] } }): LayerStatus =>
     q.error ? "error" : q.data ? q.data.features.length : "loading";
-  const primaryLocationsCount = primaryLocations.data?.features.length ?? 0;
+  const primaryLocationsCount = primaryLocationsData?.features.length ?? 0;
   const layerNotes: Partial<Record<LayerId, string>> = {
-    tunnels: statusText(featureStatus(tunnels), countryLabel),
+    tunnels: statusText(featureStatus({ error: tunnels.error, data: tunnelsData }), countryLabel),
     "primary-locations": [
-      statusText(featureStatus(primaryLocations), countryLabel),
+      statusText(featureStatus({ error: primaryLocations.error, data: primaryLocationsData }), countryLabel),
       primaryLocationsCount > 0 && belowPrimaryLocationsZoom && "zoom in to see",
     ]
       .filter(Boolean)
@@ -512,8 +537,8 @@ export function App() {
           <MapView
             operationalPoints={operationalPoints.data!}
             sectionsOfLine={sectionsOfLine.data!}
-            tunnels={tunnels.data ?? EMPTY_TUNNELS}
-            primaryLocations={primaryLocations.data ?? EMPTY_PRIMARY_LOCATIONS}
+            tunnels={tunnelsData ?? EMPTY_TUNNELS}
+            primaryLocations={primaryLocationsData ?? EMPTY_PRIMARY_LOCATIONS}
             infrastructure={infrastructure}
             onSelectOperationalPoint={(uopid) =>
               setSelection({ kind: "operational-point", uopid })
@@ -582,8 +607,8 @@ export function App() {
           <Legend
             operationalPoints={operationalPoints.data!}
             sectionsOfLine={sectionsOfLine.data!}
-            tunnels={tunnels.data ?? EMPTY_TUNNELS}
-            primaryLocations={primaryLocations.data ?? EMPTY_PRIMARY_LOCATIONS}
+            tunnels={tunnelsData ?? EMPTY_TUNNELS}
+            primaryLocations={primaryLocationsData ?? EMPTY_PRIMARY_LOCATIONS}
             hiddenOpTypeKeys={hiddenOpTypeKeys}
             onToggleOpTypeKeys={toggleOpTypeKeys}
             infrastructure={infrastructure}
@@ -651,6 +676,7 @@ export function App() {
                 }}
               />
             )}
+            {wikidataMissing.length > 0 && <WikidataWarning layers={wikidataMissing} />}
           </div>
           {lineProfileOpen && (
             <LineProfilePanel

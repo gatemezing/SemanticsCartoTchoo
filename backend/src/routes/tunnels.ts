@@ -26,8 +26,12 @@ export function registerTunnelsRoute(app: FastifyInstance): void {
         }),
         getWikidataStructures("tunnel", country),
       ]);
-      const data = enrichOnce(rinf, wikidata, enrichTunnels);
-      const body: ApiEnvelope<TunnelsCollection> = { status: "ok", data };
+      const data = enrichOnce(rinf, wikidata.value, enrichTunnels);
+      const body: ApiEnvelope<TunnelsCollection> = {
+        status: "ok",
+        data,
+        ...(wikidata.unavailable && { wikidata: "unavailable" }),
+      };
       return body;
     } catch (err) {
       return replyWithError(

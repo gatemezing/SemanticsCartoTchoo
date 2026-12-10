@@ -31,10 +31,11 @@ export function registerPrimaryLocationsRoute(app: FastifyInstance): void {
       // (once per pair of cache entries): a Wikidata failure then only
       // costs enrichment until it's retried, never for the RINF TTL.
       const [rinf, wikidata] = await Promise.all([loadPrimaryLocations(country), getWikidataStations(country)]);
-      const data = enrichOnce(rinf, wikidata, enrichPrimaryLocations);
+      const data = enrichOnce(rinf, wikidata.value, enrichPrimaryLocations);
       const body: ApiEnvelope<PrimaryLocationsCollection> = {
         status: "ok",
         data,
+        ...(wikidata.unavailable && { wikidata: "unavailable" }),
       };
       return body;
     } catch (err) {
