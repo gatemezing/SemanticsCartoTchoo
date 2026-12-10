@@ -160,8 +160,7 @@ The tables below come from those endpoints. Shares are of RINF's own count.
 | Ireland | 13 | 2 (15 %) | 2 | 1 | 0 | 0 | 0 | 1 | 0 | 1 |
 | Greece | 139 | 2 (1 %) | 1 | 2 | 2 | 2 | 2 | 0 | 0 | 0 |
 | Luxembourg | 22 | 4 (18 %) | 4 | 3 | 2 | 3 | 0 | 1 | 0 | 4 |
-| Liechtenstein ² | 219 | 0 (0 %) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| **All** | **10,319** | **1,704 (17 %)** | **928** | **1,359** | **904** | **1,298** | **250** | **632** | **136** | **967** |
+| **All** | **10,100** | **1,704 (17 %)** | **928** | **1,359** | **904** | **1,298** | **250** | **632** | **136** | **967** |
 
 ### Bridges: matched by position to Wikidata railway bridges (`wd:Q1210334`)
 
@@ -172,8 +171,6 @@ The tables below come from those endpoints. Shares are of RINF's own count.
 | **All** | **3,671** | **40 (1 %)** | **32** | **35** | **22** | **38** | **37** | **0** | **2** | **26** | **2** | **5** | **6** | **23** |
 
 ¹ The backend's call to Wikidata for Latvia failed twice during the run. Latvia's row was computed with the app's own matching code on the same query run through `curl`. Wikidata has 188 items with a Latvian station key, almost all of them a UIC code starting with 25. None of those UIC codes matches a Latvian primary location under the app's rule, so only the 3 primary location code matches count.
-
-² Liechtenstein's tunnel layer shows Austria's 219 tunnels (see the gaps below). They can't match: the Wikidata query looks for tunnels in Liechtenstein (`wd:Q347`).
 
 The station-facts table counts every matched primary location. The Wi-Fi table counts stations only: distinct primary locations whose operational point has `era:opType` station, small station or passenger stop. The two use different queries and definitions, so they differ slightly: France has 69 matched primary locations with free Wi-Fi, and 71 stations. One Italian item records Wi-Fi without a stated cost but matches no station, so Italy isn't in the Wi-Fi table. No item records paid Wi-Fi.
 
@@ -189,7 +186,7 @@ The station-facts table counts every matched primary location. The Wi-Fi table c
 
 ### Gaps found while measuring
 
-- **Liechtenstein shows Austria's tunnels.** Tunnels and other infrastructure are scoped by the infrastructure manager's named graph ([providerGraphs.ts](../backend/src/routes/providerGraphs.ts)). Liechtenstein's line is run by ÖBB, so its tunnel layer returns all 219 Austrian tunnels (the first is near Vienna). This is a bug in the RINF layer, not in the Wikidata links.
+- **Liechtenstein showed Austria's tunnels (fixed).** Tunnels and other infrastructure are scoped by the infrastructure manager's named graph ([providerGraphs.ts](../backend/src/routes/providerGraphs.ts)). Liechtenstein's line is run by ÖBB, so on 2026-11-28 its tunnel layer returned all 219 Austrian tunnels (the first is near Vienna). Since [#26](https://github.com/gatemezing/SemanticsCartoTchoo/pull/26), a graph belongs only to the country with most of its operational points: ÖBB's holds 1,401 Austrian points and 3 in Liechtenstein (measured 2026-11-29), so Liechtenstein has no tunnel layer. The tunnels table leaves it out, and its total drops from 10,319 to 10,100. This was a bug in the RINF layer, not in the Wikidata links.
 - **A Wikidata failure looks like zero.** When a Wikidata call fails, enrichment degrades silently to "no match" for 5 minutes ([service.ts](../backend/src/wikidata/service.ts)). That's the intended behaviour for the map, but a reader can't tell a failed call from a real zero. Here, Latvia read 0 matches until it was checked by hand.
 
 ## Free Wi-Fi in one federated query
