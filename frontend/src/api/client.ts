@@ -28,6 +28,23 @@ import type {
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function getEnvelope<T>(path: string): Promise<T> {
+  return (await getOkEnvelope<T>(path)).data;
+}
+
+/** A layer enriched from Wikidata, and whether Wikidata couldn't be asked
+ *  for it: then no feature carries Wikidata facts, which isn't the same as
+ *  none matching (see ApiEnvelope). */
+export interface Enriched<T> {
+  data: T;
+  wikidataUnavailable: boolean;
+}
+
+async function getEnriched<T>(path: string): Promise<Enriched<T>> {
+  const body = await getOkEnvelope<T>(path);
+  return { data: body.data, wikidataUnavailable: body.wikidata === "unavailable" };
+}
+
+async function getOkEnvelope<T>(path: string): Promise<Extract<ApiEnvelope<T>, { status: "ok" }>> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`);
@@ -45,7 +62,7 @@ async function getEnvelope<T>(path: string): Promise<T> {
   }
 
   if (body.status === "error") throw new Error(body.message);
-  return body.data;
+  return body;
 }
 
 export function fetchCountries(): Promise<CountryInfo[]> {
@@ -64,14 +81,14 @@ export function fetchSectionsOfLine(
   return getEnvelope(`/api/sections-of-line?country=${country}`);
 }
 
-export function fetchTunnels(country: string): Promise<TunnelsCollection> {
-  return getEnvelope(`/api/tunnels?country=${country}`);
+export function fetchTunnels(country: string): Promise<Enriched<TunnelsCollection>> {
+  return getEnriched(`/api/tunnels?country=${country}`);
 }
 
 export function fetchPrimaryLocations(
   country: string,
-): Promise<PrimaryLocationsCollection> {
-  return getEnvelope(`/api/primary-locations?country=${country}`);
+): Promise<Enriched<PrimaryLocationsCollection>> {
+  return getEnriched(`/api/primary-locations?country=${country}`);
 }
 
 /** The Wikidata station matched to each operational point, by uopid. */
@@ -103,11 +120,12 @@ export function fetchDatasets(): Promise<RinfDataset[]> {
   return getEnvelope("/api/datasets");
 }
 
+/** Only bridges are enriched from Wikidata; other kinds are never flagged. */
 export function fetchInfrastructure(
   kind: InfrastructureKind,
   country: string,
-): Promise<InfrastructureCollection> {
-  return getEnvelope(`/api/infrastructure/${kind}?country=${country}`);
+): Promise<Enriched<InfrastructureCollection>> {
+  return getEnriched(`/api/infrastructure/${kind}?country=${country}`);
 }
 
 export function fetchSectionParameters(

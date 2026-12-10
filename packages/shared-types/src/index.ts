@@ -464,7 +464,13 @@ export interface LineProfile {
 }
 
 /** Every API response is wrapped so the frontend can distinguish a live
- *  endpoint/network failure from legitimately-absent RINF data. */
+ *  endpoint/network failure from legitimately-absent RINF data.
+ *
+ *  `wikidata: "unavailable"` is set on a layer enriched from Wikidata
+ *  (primary locations, tunnels, bridges) when Wikidata's query service
+ *  couldn't be asked: the RINF data is complete, but no feature carries
+ *  Wikidata facts, which isn't the same as none matching. The backend asks
+ *  again after a few minutes. */
 export type ApiEnvelope<T> =
-  | { status: "ok"; data: T }
+  | { status: "ok"; data: T; wikidata?: "unavailable" }
   | { status: "error"; message: string };

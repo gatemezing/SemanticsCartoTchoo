@@ -134,6 +134,35 @@ test.describe("map", () => {
   });
 });
 
+test.describe("Wikidata unavailable", () => {
+  test("the map says Wikidata didn't answer, rather than showing no matches", async ({ page, isMobile }) => {
+    test.skip(isMobile, "legend checked on desktop");
+    // What the backend answers while Wikidata's query service is down:
+    // the layers flagged, the stations matched to points a 503.
+    const flagged = JSON.stringify({
+      status: "ok",
+      data: { type: "FeatureCollection", features: [] },
+      wikidata: "unavailable",
+    });
+    for (const path of ["**/api/primary-locations**", "**/api/tunnels**"]) {
+      await page.route(path, (route) => route.fulfill({ status: 200, contentType: "application/json", body: flagged }));
+    }
+    await page.route("**/api/wikidata/stations**", (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ status: "error", message: "Wikidata's query service didn't answer. Try again in a few minutes." }),
+      }),
+    );
+    await page.goto("/LU/49.62000,6.10000,9.00/");
+    await expect(page.getByText("Operational point type")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Wikidata didn't answer" })).toContainText(
+      "stations and tunnels show no Wikidata facts for now",
+    );
+    await expect(page.getByText("Wikidata unavailable: no Wi-Fi filter.")).toBeVisible();
+  });
+});
+
 test.describe("section of line", () => {
   test("properties, describe and Turtle export", async ({ page }) => {
     await page.goto(`${atSection(12)}?sel=${sel(SECTION_IRI)}`);

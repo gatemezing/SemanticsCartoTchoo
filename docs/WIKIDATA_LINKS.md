@@ -187,7 +187,7 @@ The station-facts table counts every matched primary location. The Wi-Fi table c
 ### Gaps found while measuring
 
 - **Liechtenstein showed Austria's tunnels (fixed).** Tunnels and other infrastructure are scoped by the infrastructure manager's named graph ([providerGraphs.ts](../backend/src/routes/providerGraphs.ts)). Liechtenstein's line is run by ÖBB, so on 2026-11-28 its tunnel layer returned all 219 Austrian tunnels (the first is near Vienna). Since [#26](https://github.com/gatemezing/SemanticsCartoTchoo/pull/26), a graph belongs only to the country with most of its operational points: ÖBB's holds 1,401 Austrian points and 3 in Liechtenstein (measured 2026-11-29), so Liechtenstein has no tunnel layer. The tunnels table leaves it out, and its total drops from 10,319 to 10,100. This was a bug in the RINF layer, not in the Wikidata links.
-- **A Wikidata failure looks like zero.** When a Wikidata call fails, enrichment degrades silently to "no match" for 5 minutes ([service.ts](../backend/src/wikidata/service.ts)). That's the intended behaviour for the map, but a reader can't tell a failed call from a real zero. Here, Latvia read 0 matches until it was checked by hand.
+- **A Wikidata failure looked like zero (fixed).** When a Wikidata call failed, enrichment degraded silently to "no match" for 5 minutes ([service.ts](../backend/src/wikidata/service.ts)), so a reader couldn't tell a failed call from a real zero. Here, Latvia read 0 matches until it was checked by hand. Now a layer that came without its Wikidata facts says so: its response carries `wikidata: "unavailable"`, the map shows a notice, and `/api/wikidata/stations` answers 503.
 
 ## Free Wi-Fi in one federated query
 
@@ -243,4 +243,4 @@ The whole gap is in Austria, Switzerland, Bulgaria and Spain, where most station
 
 ## Re-running the measurement
 
-Start the backend (`npm run dev:backend`), then for each country code read the endpoints listed at the top and count `properties.wikidata` on each feature, grouped by `matchedBy`. Run the countries one at a time, because Wikidata's query service rate-limits hard. Check the backend log for `Wikidata … unavailable` before trusting a zero.
+Start the backend (`npm run dev:backend`), then for each country code read the endpoints listed at the top and count `properties.wikidata` on each feature, grouped by `matchedBy`. Run the countries one at a time, because Wikidata's query service rate-limits hard. Don't trust a zero from a response that carries `wikidata: "unavailable"`: Wikidata didn't answer, so read it again after 5 minutes.
