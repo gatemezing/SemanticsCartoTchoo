@@ -108,12 +108,15 @@ export function WifiStationList({
   );
 }
 
-function StationRow({
+/** One station: its name opens it, then its Wikidata item (by entity IRI,
+ *  shown as wd:Q…), its RINF describe page and its uopid. Also used by the
+ *  Europe-wide list (WifiDialog). */
+export function StationRow({
   entry,
   selected,
   onSelect,
 }: {
-  entry: WifiStationEntry;
+  entry: Pick<WifiStationEntry, "uopid" | "name" | "rinfUri" | "station">;
   selected: boolean;
   onSelect: () => void;
 }) {

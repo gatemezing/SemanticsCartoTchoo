@@ -83,8 +83,8 @@ test.describe("map", () => {
 
     // A passenger stop in RINF, so it's also Luxembourg's one station.
     await expect(page.getByText("Stations with free Wi-Fi: 1 in Luxembourg", { exact: false })).toBeVisible();
-    await page.getByRole("button", { name: "117 in Europe ›" }).click();
-    await expect(page.getByText("117 RINF stations")).toBeVisible();
+    await page.getByRole("button", { name: "116 in Europe ›" }).click();
+    await expect(page.getByText("116 RINF stations")).toBeVisible();
     await expect(page.getByRole("cell", { name: "France" })).toBeVisible();
   });
 
@@ -112,10 +112,30 @@ test.describe("map", () => {
   test("a count in the Europe-wide dialog opens those stations on the map", async ({ page, isMobile }) => {
     test.skip(isMobile, "dialog checked on desktop");
     await page.goto("/LU/49.62000,6.10000,9.00/");
-    await page.getByRole("button", { name: "117 in Europe ›" }).click();
+    await page.getByRole("button", { name: "116 in Europe ›" }).click();
     await page.getByTitle("Show Luxembourg's stations with free wi-fi on the map").click();
     await expect(page.getByRole("region", { name: "Free Wi-Fi stations" })).toBeVisible();
     await expect(page).toHaveURL(/[?&]wifi=free/);
+  });
+
+  test("the Europe-wide dialog lists where the stations with free Wi-Fi are, and a name opens one", async ({ page, isMobile }) => {
+    test.skip(isMobile, "dialog checked on desktop");
+    // Wi-Fi summary fixture recorded live, 2026-12-31.
+    await page.goto("/LU/49.62000,6.10000,9.00/");
+    await page.getByRole("button", { name: "116 in Europe ›" }).click();
+    const list = page.getByRole("region", { name: "Stations with free Wi-Fi in Europe" });
+    await expect(list.getByRole("heading", { name: "Where: the 116 stations with free Wi-Fi" })).toBeVisible();
+    await expect(list.getByRole("heading", { name: "France (69)" })).toBeVisible();
+    await expect(list.getByRole("heading", { name: "Luxembourg (1)" })).toBeVisible();
+    await expect(list.getByRole("link", { name: "wd:Q4884848" })).toHaveAttribute(
+      "href",
+      "http://www.wikidata.org/entity/Q4884848",
+    );
+    // A station in another country: the map switches to it with the free
+    // Wi-Fi filter on, and opens the station.
+    await list.getByRole("button", { name: "Agde", exact: true }).click();
+    await expect(list).toBeHidden();
+    await expect(page).toHaveURL(/\/FR\/[^/]+\/FR0000003970\?wifi=free$/);
   });
 
   test("the Layers menu says why primary locations aren't visible yet", async ({ page, isMobile }) => {

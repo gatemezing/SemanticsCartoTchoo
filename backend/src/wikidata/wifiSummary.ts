@@ -2,6 +2,7 @@ import {
   WIFI_ACCESS_VALUES,
   type WifiAccess,
   type WifiCounts,
+  type WifiStation,
   type WifiSummary,
   type WikidataStationInfo,
 } from "@carto-rinf/shared-types";
@@ -10,6 +11,7 @@ import { opTypeCode, opTypeLabelOfCode } from "../mapping/opType.js";
 import type { SparqlBinding, SparqlJsonResults } from "../sparql/client.js";
 import { wktToPoint } from "../wkt.js";
 import { mapWikidataStations, matchWikidataStation, wifiAccess, type WikidataStationIndex } from "./mapping.js";
+import { compactStation } from "./operationalPoints.js";
 
 /** A station is a primary location whose operational point has one of these
  *  era:opType codes, all of which serve passengers: station (10), small
@@ -86,8 +88,17 @@ export function lookupKeys(index: WikidataStationIndex): { plCodes: string[]; uo
 
 const MATCH_RANK = { "primary-location-code": 3, "era-id": 2, "uic-station-code": 1 } as const;
 
-/** RINF stations (distinct primary location codes) by the Wi-Fi of the item
- *  each one matches, from buildPrimaryLocationsByCodeQuery's rows (one per
+/** A RINF station's match, and the station point it came through. */
+export interface StationMatch {
+  match: WikidataStationInfo;
+  uopid: string;
+  rinfUri: string;
+  name?: string;
+  point: GeoJSON.Point | null;
+}
+
+/** RINF stations (distinct primary location codes) and the item each one
+ *  matches, from buildPrimaryLocationsByCodeQuery's rows (one per
  *  primary location and operational point). A primary location is a station
  *  when a point referencing it has a station type; its match is the
  *  strongest over those station points (its own code is the same for all;
@@ -97,8 +108,8 @@ const MATCH_RANK = { "primary-location-code": 3, "era-id": 2, "uic-station-code"
  *  key points at an item without Wi-Fi could take a weaker key's Wi-Fi item
  *  here, where the map (which indexes every item) would not. Two items
  *  claiming one station is rare, and the gap goes in that direction only. */
-export function countStationsByWifi(rows: SparqlJsonResults, index: WikidataStationIndex): ByValue {
-  const best = new Map<string, WikidataStationInfo>();
+export function matchStations(rows: SparqlJsonResults, index: WikidataStationIndex): Map<string, StationMatch> {
+  const best = new Map<string, StationMatch>();
   for (const b of rows.results.bindings) {
     const code = opTypeCode(b.opTypeURI?.value);
     if (!code || !STATION_OP_TYPE_CODES.includes(code) || !b.plCode || !b.opUopid) continue;
@@ -111,17 +122,65 @@ export function countStationsByWifi(rows: SparqlJsonResults, index: WikidataStat
     });
     if (!match) continue;
     const current = best.get(b.plCode.value);
-    if (!current || MATCH_RANK[match.matchedBy] > MATCH_RANK[current.matchedBy]) best.set(b.plCode.value, match);
+    if (!current || MATCH_RANK[match.matchedBy] > MATCH_RANK[current.match.matchedBy]) {
+      best.set(b.plCode.value, {
+        match,
+        uopid: b.opUopid.value,
+        rinfUri: b.opX?.value ?? "",
+        ...(b.opName?.value && { name: b.opName.value }),
+        point,
+      });
+    }
   }
+  return best;
+}
+
+/** RINF stations (distinct primary location codes) by the Wi-Fi of the
+ *  item each one matches (see matchStations). */
+export function countStationsByWifi(rows: SparqlJsonResults, index: WikidataStationIndex): ByValue {
+  return byWifi(matchStations(rows, index));
+}
+
+export function byWifi(matches: ReadonlyMap<string, StationMatch>): ByValue {
   const out: ByValue = new Map();
-  for (const [plCode, match] of best) if (match.wifi) add(out, match.wifi, plCode);
+  for (const [plCode, { match }] of matches) if (match.wifi) add(out, match.wifi, plCode);
   return out;
+}
+
+/** One country's stations whose item records this Wi-Fi, by name, for the
+ *  Europe-wide list. */
+export function listStations(
+  matches: ReadonlyMap<string, StationMatch>,
+  wifi: WifiAccess,
+  country: CountryInfo,
+): WifiStation[] {
+  const out: WifiStation[] = [];
+  for (const [plCode, m] of matches) {
+    if (m.match.wifi !== wifi) continue;
+    const [lon, lat] = (m.point?.coordinates ?? []) as number[];
+    out.push({
+      country: country.code,
+      primaryLocationCode: plCode,
+      uopid: m.uopid,
+      name: m.name ?? m.uopid,
+      rinfUri: m.rinfUri,
+      ...(lon !== undefined && lat !== undefined && { lon, lat }),
+      station: compactStation(m.match),
+    });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.uopid.localeCompare(b.uopid));
 }
 
 /** Every RINF country is listed, zeros included, so "none recorded" reads as
  *  such rather than as a missing row. */
 export function buildWifiSummary(
-  perCountry: readonly { country: CountryInfo; stations: ByValue; wikidata: ByValue }[],
+  perCountry: readonly {
+    country: CountryInfo;
+    stations: ByValue;
+    wikidata: ByValue;
+    /** The country's stations with free Wi-Fi (see listStations). */
+    freeStations?: readonly WifiStation[];
+  }[],
   query: string,
   fetchedAt: string,
 ): WifiSummary {
@@ -141,10 +200,12 @@ export function buildWifiSummary(
       recorded(b.wikidata) - recorded(a.wikidata) ||
       a.label.localeCompare(b.label),
   );
+  const freeByCountry = new Map(perCountry.map((p) => [p.country.code, p.freeStations ?? []]));
   return {
     countries: rows,
     total: { stations: stationsTotal, wikidata: countsOf(wikidataTotal) },
     stationTypes: STATION_OP_TYPE_CODES.map((code) => ({ code, label: opTypeLabelOfCode(code) ?? code })),
+    freeStations: rows.flatMap((r) => freeByCountry.get(r.code) ?? []),
     definition: WIFI_SUMMARY_DEFINITION,
     query,
     fetchedAt,

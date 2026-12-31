@@ -7,6 +7,7 @@ import type {
   PrimaryLocationsCollection,
   TrackParameterId,
   TunnelsCollection,
+  WifiStation,
 } from "@carto-rinf/shared-types";
 import {
   type Enriched,
@@ -463,6 +464,17 @@ export function App() {
     setWifiFilter(wifi);
     if (code !== country) handleCountryChange(code, wifi);
   };
+  // One station from the Europe-wide list: its country, with the free
+  // Wi-Fi filter on, then the station itself, opened and flown to. These
+  // run after the country change's own (cleared selection, default view),
+  // so they're the ones applied.
+  const showWifiStation = (station: WifiStation) => {
+    showWifiStations(station.country, "free");
+    setSelection({ kind: "operational-point", uopid: station.uopid });
+    if (station.lon !== undefined && station.lat !== undefined) {
+      setFlyTo({ lon: station.lon, lat: station.lat, nonce: Date.now() });
+    }
+  };
 
   const exports: ExportAction[] = [
     {
@@ -722,6 +734,7 @@ export function App() {
               summary={wifiSummary}
               currentCountry={country}
               onShow={showWifiStations}
+              onShowStation={showWifiStation}
               onClose={() => setDialog(null)}
             />
           )}

@@ -14,7 +14,8 @@ const MATCH_RANK: Record<WikidataStationInfo["matchedBy"], number> = {
 };
 const WIFI_RANK: Record<WifiAccess, number> = { free: 4, paid: 3, available: 2, none: 1 };
 
-function compact(s: WikidataStationInfo): OperationalPointWikidata {
+/** The facts a point's list or filter needs from its matched station. */
+export function compactStation(s: WikidataStationInfo): OperationalPointWikidata {
   return {
     qid: s.qid,
     ...(s.label && { label: s.label }),
@@ -50,10 +51,10 @@ export function stationsByOperationalPoint(
     if (!current || isBetter(station, current)) out[uopid] = station;
   };
   for (const f of primaryLocations.features) {
-    if (f.properties.wikidata) offer(f.properties.operationalPointUopid, compact(f.properties.wikidata));
+    if (f.properties.wikidata) offer(f.properties.operationalPointUopid, compactStation(f.properties.wikidata));
   }
   for (const [uopid, candidate] of index.byEraId) {
-    offer(uopid, compact({ ...candidate.facts, matchedBy: "era-id", matchedValue: uopid }));
+    offer(uopid, compactStation({ ...candidate.facts, matchedBy: "era-id", matchedValue: uopid }));
   }
   return out;
 }
