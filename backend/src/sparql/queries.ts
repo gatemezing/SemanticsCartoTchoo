@@ -317,31 +317,36 @@ SELECT ?t ?label ?labelNA ?length ?lengthNA ?wkt ?startWkt ?endWkt WHERE {
  *  operational point's position and flags it. */
 export function buildPrimaryLocationsQuery(countryPrefix: string): string {
   assertSafeCountryPrefix(countryPrefix);
-  // One correlated aggregate grouped per primary location, instead of
-  // uncorrelated per-subject subqueries: the previous shape exceeded the
-  // endpoint's 120s limit for every country tested (even Luxembourg);
-  // this one answers in ~8s for France or Germany (measured 2026-10). It
-  // also collapses a primary location linked from two versions of its
-  // operational point into one feature.
+  // One correlated aggregate grouped per primary location and operational
+  // point, instead of uncorrelated per-subject subqueries: that shape
+  // exceeded the endpoint's 120s limit for every country tested (even
+  // Luxembourg). One row per pair, because several current operational
+  // points can share a primary location (445 in France, measured
+  // 2026-12-10): mapPrimaryLocations picks the one the feature describes
+  // and lists the others. Sampling per primary location alone picked one
+  // arbitrarily, often a junction or depot over the station. MIN, not
+  // SAMPLE, so a value is the same on every load: a few primary locations
+  // have two positions (FR00019: one by Perpignan, one 509 km away by
+  // St-Lothain).
   return `PREFIX era: <${ERA}>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 ${TIME_PREFIX}
-SELECT ?pl (SAMPLE(?opX) AS ?op) (SAMPLE(?opUopidX) AS ?opUopid) (SAMPLE(?opNameX) AS ?opName)
-       (SAMPLE(?plCodeX) AS ?plCode) (COALESCE(SAMPLE(?netWkt), SAMPLE(?directWkt)) AS ?wkt)
-       (COALESCE(SAMPLE(?opNetWkt), SAMPLE(?opDirectWkt)) AS ?opWkt) WHERE {
-  ?opX a era:OperationalPoint ;
-       era:uopid ?opUopidX ;
-       era:primaryLocation ?pl .
+SELECT ?pl ?op (SAMPLE(?opUopidX) AS ?opUopid) (MIN(?opNameX) AS ?opName) (MIN(?opTypeX) AS ?opType)
+       (SAMPLE(?plCodeX) AS ?plCode) (COALESCE(MIN(?netWkt), MIN(?directWkt)) AS ?wkt)
+       (COALESCE(MIN(?opNetWkt), MIN(?opDirectWkt)) AS ?opWkt) WHERE {
+  ?op a era:OperationalPoint ;
+      era:uopid ?opUopidX ;
+      era:primaryLocation ?pl .
   FILTER(STRSTARTS(?opUopidX, "${uopidPrefixFor(countryPrefix)}"))
-  ${validNow("?opX", "Op", strategyFor(countryPrefix))}
+  ${validNow("?op", "Op", strategyFor(countryPrefix))}
   ?pl era:primaryLocationCode ?plCodeX .
   OPTIONAL { ?pl era:netReference/geo:hasGeometry/geo:asWKT ?netWkt . }
   OPTIONAL { ?pl geo:hasGeometry/geo:asWKT ?directWkt . }
-  OPTIONAL { ?opX era:netReference/geo:hasGeometry/geo:asWKT ?opNetWkt . }
-  OPTIONAL { ?opX geo:hasGeometry/geo:asWKT ?opDirectWkt . }
-  FILTER(BOUND(?netWkt) || BOUND(?directWkt) || BOUND(?opNetWkt) || BOUND(?opDirectWkt))
-  OPTIONAL { ?opX era:opName ?opNameX . FILTER(LANG(?opNameX) = "en") }
-} GROUP BY ?pl`;
+  OPTIONAL { ?op era:netReference/geo:hasGeometry/geo:asWKT ?opNetWkt . }
+  OPTIONAL { ?op geo:hasGeometry/geo:asWKT ?opDirectWkt . }
+  OPTIONAL { ?op era:opName ?opNameX . FILTER(LANG(?opNameX) = "en") }
+  OPTIONAL { ?op era:opType ?opTypeX . }
+} GROUP BY ?pl ?op`;
 }
 
 /** Full detail for one operational point, looked up by its public uopid

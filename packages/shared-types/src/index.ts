@@ -254,12 +254,34 @@ export interface WikidataStationInfo {
  *  An operational point can have zero, one, or several of these; each one
  *  is rendered as its own feature and always carries a reference back to
  *  the operational point it belongs to. */
+/** A current operational point that has a given primary location. */
+export interface PrimaryLocationOperationalPoint {
+  uopid: string;
+  name: FieldValue<string>;
+  rinfUri: string;
+  /** ERA's label of its era:opType ("station", "junction"), when RINF
+   *  gives one. */
+  type?: string;
+}
+
 export interface PrimaryLocationProperties {
   rinfUri: string;
   primaryLocationCode: string;
+  /** The operational point this feature describes. When several share the
+   *  primary location, it's the one serving passengers (station, small
+   *  station, passenger terminal or stop), else the lowest uopid, among
+   *  those within 50 km of the location's own position when it has one
+   *  (see mapPrimaryLocations). */
   operationalPointUopid: string;
   operationalPointName: FieldValue<string>;
   operationalPointRinfUri: string;
+  /** ERA's label of that point's era:opType, when RINF gives one. */
+  operationalPointType?: string;
+  /** The other current operational points that have this primary
+   *  location, when there are any: a station often shares one with its
+   *  junctions or depot (445 primary locations in France, measured
+   *  2026-12-10). */
+  otherOperationalPoints?: PrimaryLocationOperationalPoint[];
   /** Where the point comes from. Several providers (CH, HU, SE, ES) give
    *  primary locations no geometry of their own, so these are placed at
    *  their operational point, and the popup says so. */

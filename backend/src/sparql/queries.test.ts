@@ -97,9 +97,15 @@ test("helper subqueries are scoped, never store-wide", () => {
   }
 });
 
-test("primary locations: one correlated aggregate per location", () => {
+test("primary locations: one correlated aggregate per location and operational point", () => {
   const q = buildPrimaryLocationsQuery("DE");
-  assert.match(q, /GROUP BY \?pl$/);
+  // Several current points can share a primary location: one row per pair,
+  // so mapPrimaryLocations can choose among them.
+  assert.match(q, /GROUP BY \?pl \?op$/);
+  assert.match(q, /MIN\(\?opTypeX\) AS \?opType/);
+  // Positions by MIN, not SAMPLE: the same one on every load.
+  assert.match(q, /COALESCE\(MIN\(\?netWkt\), MIN\(\?directWkt\)\) AS \?wkt/);
+  assert.doesNotMatch(q, /SAMPLE\(\?\w*Wkt\)/);
   assert.doesNotMatch(q, /SELECT \?\w+ \(SAMPLE\(\?\w+\) AS \?\w+\) WHERE/); // no per-subject subqueries
   assert.match(q, /YEAR\(\?beginOp\) = YEAR\(NOW\(\)\)/); // Germany keeps annual-begin
 });
@@ -118,8 +124,8 @@ test("tunnels are scoped by provider graphs, not era:inCountry", () => {
 test("primary locations without their own geometry are kept, with their point's", () => {
   const q = buildPrimaryLocationsQuery("CH");
   assert.match(q, /AS \?opWkt\)/);
-  assert.match(q, /\?opX era:netReference\/geo:hasGeometry\/geo:asWKT \?opNetWkt/);
-  assert.match(q, /\?opX geo:hasGeometry\/geo:asWKT \?opDirectWkt/);
+  assert.match(q, /\?op era:netReference\/geo:hasGeometry\/geo:asWKT \?opNetWkt/);
+  assert.match(q, /\?op geo:hasGeometry\/geo:asWKT \?opDirectWkt/);
   // Own geometry is no longer required on its own.
   assert.doesNotMatch(q, /FILTER\(BOUND\(\?netWkt\) \|\| BOUND\(\?directWkt\)\)/);
 });

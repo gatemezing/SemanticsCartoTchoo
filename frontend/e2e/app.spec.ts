@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, LINE_IRI, SECTION_IRI, sectionMidpoint, test } from "./fixtures";
 
 const sel = (iri: string) => encodeURIComponent(iri);
@@ -160,6 +161,39 @@ test.describe("Wikidata unavailable", () => {
       "stations and tunnels show no Wikidata facts for now",
     );
     await expect(page.getByText("Wikidata unavailable: no Wi-Fi filter.")).toBeVisible();
+  });
+});
+
+test.describe("shared primary locations", () => {
+  test("the popup lists the other operational points that share a primary location", async ({ page }) => {
+    // LU11030 shares no point in RINF; give it a second one, as 445 French
+    // primary locations have (a station with its junction or depot).
+    const body = JSON.parse(readFileSync(new URL("./fixtures/primary-locations.json", import.meta.url), "utf8"));
+    const heisdorf = body.data.features.find(
+      (f: { properties: { primaryLocationCode: string } }) => f.properties.primaryLocationCode === "LU11030",
+    );
+    heisdorf.properties.operationalPointType = "station";
+    heisdorf.properties.otherOperationalPoints = [
+      {
+        uopid: "LU99999",
+        name: { status: "value", value: "Heisdorf junction" },
+        rinfUri: "http://data.europa.eu/949/operationalPoint/test",
+        type: "junction",
+      },
+    ];
+    await page.route("**/api/primary-locations**", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }),
+    );
+    await page.goto("/LU/49.67550,6.13931,18.00/");
+    await expect(page.getByText("Operational point type")).toBeVisible();
+    const box = (await page.locator("canvas").first().boundingBox())!;
+    await expect(async () => {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page.getByText("Primary location LU11030")).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 15_000 });
+    await expect(page.getByText(/, station\)$/)).toBeVisible();
+    await expect(page.getByText("Also the primary location of:")).toBeVisible();
+    await expect(page.getByText("Heisdorf junction (LU99999, junction)")).toBeVisible();
   });
 });
 
