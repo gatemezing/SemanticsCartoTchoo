@@ -7,7 +7,7 @@ import type { ResolvedTheme } from "../theme/theme";
 
 /** Data colours, validated with the dataviz skill's validator (2026-10)
  *  against the map surface (OSM land ≈ #f2efe9; the dimmed dark basemap
- *  ≈ #2a2a28) — see docs/ROADMAP.md for the runs. Never eyeballed.
+ *  ≈ #2a2a28). Never eyeballed.
  *
  *  Categorical on a map is the "all pairs" case (any two lines can be
  *  neighbours), where the reference palette validates only its first
