@@ -489,12 +489,14 @@ export function buildPrimaryLocationsByCodeQuery(
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 ${TIME_PREFIX}
 SELECT ?pl ?opX (SAMPLE(?opUopidX) AS ?opUopid) (SAMPLE(?plCodeX) AS ?plCode) (SAMPLE(?opTypeX) AS ?opTypeURI)
+       (MIN(?opNameX) AS ?opName)
        (COALESCE(SAMPLE(?netWkt), SAMPLE(?directWkt), SAMPLE(?opNetWkt), SAMPLE(?opDirectWkt)) AS ?wkt) WHERE {
   ${branches.join("\n  UNION\n  ")}
   ?opX a era:OperationalPoint ; era:uopid ?opUopidX .
   FILTER(STRSTARTS(?opUopidX, "${uopidPrefixFor(countryPrefix)}"))
   ${validNow("?opX", "Op", strategyFor(countryPrefix))}
   OPTIONAL { ?opX era:opType ?opTypeX . }
+  OPTIONAL { ?opX era:opName ?opNameX . FILTER(LANG(?opNameX) = "en") }
   OPTIONAL { ?pl era:netReference/geo:hasGeometry/geo:asWKT ?netWkt . }
   OPTIONAL { ?pl geo:hasGeometry/geo:asWKT ?directWkt . }
   OPTIONAL { ?opX era:netReference/geo:hasGeometry/geo:asWKT ?opNetWkt . }

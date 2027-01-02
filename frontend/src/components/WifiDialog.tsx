@@ -1,7 +1,14 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { WIFI_ACCESS_VALUES, type WifiAccess, type WifiCounts, type WifiSummary } from "@carto-rinf/shared-types";
+import {
+  WIFI_ACCESS_VALUES,
+  type WifiAccess,
+  type WifiCounts,
+  type WifiStation,
+  type WifiSummary,
+} from "@carto-rinf/shared-types";
 import { WIFI_LABELS } from "../map/wifi";
 import { Modal } from "./Modal";
+import { StationRow } from "./WifiStationList";
 
 const cell = { padding: "4px 8px", borderBottom: "1px solid var(--divider)", textAlign: "left" as const };
 const num = { ...cell, textAlign: "right" as const, fontVariantNumeric: "tabular-nums" as const };
@@ -46,18 +53,21 @@ function CountButton({
 }
 
 /** "How many stations have free Wi-Fi in Europe, according to Wikidata?"
- *  The answer first, then the per-country breakdown, then exactly how it's
- *  counted and the query to re-run it. Each count opens those stations on
- *  the map. */
+ *  The answer first, then the per-country breakdown, then where they are:
+ *  every station with free Wi-Fi, by country. Then exactly how it's counted
+ *  and the query to re-run it. Each count opens those stations on the map,
+ *  and each listed name opens its station. */
 export function WifiDialog({
   summary,
   currentCountry,
   onShow,
+  onShowStation,
   onClose,
 }: {
   summary: UseQueryResult<WifiSummary>;
   currentCountry: string;
   onShow: (code: string, wifi: WifiAccess) => void;
+  onShowStation: (station: WifiStation) => void;
   onClose: () => void;
 }) {
   return (
@@ -72,7 +82,14 @@ export function WifiDialog({
           Couldn't count: {(summary.error as Error).message}
         </p>
       )}
-      {summary.data && <SummaryBody summary={summary.data} currentCountry={currentCountry} onShow={onShow} />}
+      {summary.data && (
+        <SummaryBody
+          summary={summary.data}
+          currentCountry={currentCountry}
+          onShow={onShow}
+          onShowStation={onShowStation}
+        />
+      )}
     </Modal>
   );
 }
@@ -81,10 +98,12 @@ function SummaryBody({
   summary,
   currentCountry,
   onShow,
+  onShowStation,
 }: {
   summary: WifiSummary;
   currentCountry: string;
   onShow: (code: string, wifi: WifiAccess) => void;
+  onShowStation: (station: WifiStation) => void;
 }) {
   const { stations, wikidata } = summary.total;
   const shown = summary.countries.filter((c) => recorded(c.stations) > 0 || recorded(c.wikidata) > 0);
@@ -153,6 +172,7 @@ function SummaryBody({
           No station Wi-Fi recorded in Wikidata for: {none.map((c) => c.label).join(", ")}.
         </p>
       )}
+      <FreeStationList summary={summary} onShowStation={onShowStation} />
       <details style={{ fontSize: 12, marginTop: 8 }}>
         <summary style={{ cursor: "pointer" }}>How this is counted</summary>
         <p>{summary.definition}</p>
@@ -168,5 +188,46 @@ function SummaryBody({
         </p>
       </details>
     </>
+  );
+}
+
+/** Where they are: every station counted with free Wi-Fi, grouped by
+ *  country in the table's order. A backend from before the list existed
+ *  sends none, and then nothing is shown. */
+function FreeStationList({
+  summary,
+  onShowStation,
+}: {
+  summary: WifiSummary;
+  onShowStation: (station: WifiStation) => void;
+}) {
+  const stations = summary.freeStations ?? [];
+  if (stations.length === 0) return null;
+  const labels = new Map(summary.countries.map((c) => [c.code, c.label]));
+  const groups: [string, WifiStation[]][] = [];
+  for (const s of stations) {
+    const last = groups[groups.length - 1];
+    if (last && last[0] === s.country) last[1].push(s);
+    else groups.push([s.country, [s]]);
+  }
+  return (
+    <section aria-label="Stations with free Wi-Fi in Europe" style={{ marginTop: 12, fontSize: 12 }}>
+      <h3 style={{ fontSize: 13, margin: "0 0 2px" }}>Where: the {fmt(stations.length)} stations with free Wi-Fi</h3>
+      <p style={{ color: "var(--text-secondary)", margin: "0 0 4px" }}>
+        Click a name to open that station on the map.
+      </p>
+      {groups.map(([code, list]) => (
+        <div key={code} style={{ marginTop: 6 }}>
+          <h4 style={{ fontSize: 12, margin: "0 0 2px" }}>
+            {labels.get(code) ?? code} ({fmt(list.length)})
+          </h4>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {list.map((s) => (
+              <StationRow key={s.primaryLocationCode} entry={s} selected={false} onSelect={() => onShowStation(s)} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
   );
 }

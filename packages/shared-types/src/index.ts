@@ -197,6 +197,27 @@ export type WifiCounts = Record<WifiAccess, number>;
  *  Wi-Fi access, per country. A station is a primary location whose
  *  operational point has a station era:opType (see `stationTypes`); its
  *  Wi-Fi is that of the Wikidata item matched to it, on the map's keys. */
+/** A station counted in the Europe-wide Wi-Fi count, for its list. */
+export interface WifiStation {
+  /** Registry code of its country ("FR"), as in WifiSummary.countries. */
+  country: string;
+  primaryLocationCode: string;
+  /** The station point the count matched: an operational point of a
+   *  station type (see WifiSummary.stationTypes) with this primary
+   *  location. */
+  uopid: string;
+  /** RINF's English name for that point, else its uopid. */
+  name: string;
+  /** The point's RINF IRI, for its describe page. */
+  rinfUri: string;
+  /** The primary location's position, else the point's; absent when RINF
+   *  gives neither. */
+  lon?: number;
+  lat?: number;
+  /** The Wikidata item it's matched to, which records the Wi-Fi. */
+  station: OperationalPointWikidata;
+}
+
 export interface WifiSummary {
   countries: {
     code: string;
@@ -212,6 +233,9 @@ export interface WifiSummary {
   total: { stations: WifiCounts; wikidata: WifiCounts };
   /** The era:opType concepts counted as stations, by ERA code ("10"). */
   stationTypes: { code: string; label: string }[];
+  /** The stations counted with free Wi-Fi (as many as total.stations.free),
+   *  by country in the order of `countries`, then by name. */
+  freeStations: WifiStation[];
   definition: string;
   /** The SPARQL sent to Wikidata, so anyone can re-run it. */
   query: string;

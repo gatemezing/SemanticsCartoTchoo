@@ -7,7 +7,15 @@ import { mapWikidataStations } from "./mapping.js";
 import { stationsByOperationalPoint } from "./operationalPoints.js";
 import { buildPrimaryLocationsByCodeQuery } from "../sparql/queries.js";
 import { buildWifiStationsQuery } from "./queries.js";
-import { buildWifiSummary, countStationsByWifi, lookupKeys, partitionWifiStations } from "./wifiSummary.js";
+import {
+  buildWifiSummary,
+  byWifi,
+  countStationsByWifi,
+  listStations,
+  lookupKeys,
+  matchStations,
+  partitionWifiStations,
+} from "./wifiSummary.js";
 
 const results = (bindings: SparqlBinding[]) => ({ head: { vars: [] }, results: { bindings } });
 const lit = (value: string) => ({ type: "literal" as const, value });
@@ -94,26 +102,31 @@ test("the Wi-Fi summary counts RINF stations by their matched item's Wi-Fi", () 
   assert.ok(lookupKeys(fr.index).plCodes.includes("FR02494"));
   assert.equal(parts.get("US"), undefined);
 
-  const station = (plCode: string, uopid: string, type = "10") => ({
+  const station = (plCode: string, uopid: string, type = "10", name?: string) => ({
     plCode: lit(plCode),
+    opX: uri(`http://data.europa.eu/949/operationalPoint/${uopid}`),
     opUopid: lit(uopid),
+    ...(name && { opName: lit(name) }),
     opTypeURI: uri(`http://data.europa.eu/949/concepts/op-types/${type}`),
     wkt: lit("POINT(3.5 50.3)"),
   });
   const rinf = results([
-    station("FR02494", "FR0000002651"), // PLC match, free
-    station("FR08165", "FR0000000009"), // ERA ID match of its point, free
+    station("FR02494", "FR0000002651", "10", "Lille-Flandres"), // PLC match, free
+    station("FR08165", "FR0000000009", "10", "Valenciennes"), // ERA ID match of its point, free
     station("FR00777", "FR0000000777"), // PLC match, no Wi-Fi
-    station("FR00999", "FR0000000999", "70"), // a passenger stop counts as a station
+    station("FR00999", "FR0000000999", "70"), // a passenger stop counts as a station; no name
     station("FR00888", "FR0000000888", "80"), // a junction doesn't
     { ...station("FR00555", "FR0000000555"), opTypeURI: uri("http://data.europa.eu/949/concepts/op-types/OperationalPointTypes/10") },
   ]);
-  const frStations = countStationsByWifi(rinf, fr.index);
+  const frMatches = matchStations(rinf, fr.index);
+  const frStations = byWifi(frMatches);
+  assert.deepEqual(countStationsByWifi(rinf, fr.index), frStations);
   const summary = buildWifiSummary(
     countries.map((country) => ({
       country,
       stations: country.code === "FR" ? frStations : new Map(),
       wikidata: parts.get(country.code)?.wikidata ?? new Map(),
+      freeStations: country.code === "FR" ? listStations(frMatches, "free", country) : [],
     })),
     "SELECT …",
     "2026-11-22T00:00:00.000Z",
@@ -135,6 +148,51 @@ test("the Wi-Fi summary counts RINF stations by their matched item's Wi-Fi", () 
     { code: "70", label: "passenger stop" },
   ]);
   assert.match(summary.definition, /“small station” \(op-types\/20\) or “passenger stop” \(op-types\/70\)/);
+  // The list holds exactly the stations counted with free Wi-Fi, by name;
+  // a point without an English name is listed by its uopid.
+  assert.equal(summary.freeStations.length, summary.total.stations.free);
+  assert.deepEqual(
+    summary.freeStations.map((s) => [s.country, s.name, s.primaryLocationCode, s.station.qid, s.station.matchedBy]),
+    [
+      ["FR", "FR0000000999", "FR00999", "Q5", "primary-location-code"],
+      ["FR", "Lille-Flandres", "FR02494", "Q1", "primary-location-code"],
+      ["FR", "Valenciennes", "FR08165", "Q2", "era-id"],
+    ],
+  );
+  assert.deepEqual(summary.freeStations[1], {
+    country: "FR",
+    primaryLocationCode: "FR02494",
+    uopid: "FR0000002651",
+    name: "Lille-Flandres",
+    rinfUri: "http://data.europa.eu/949/operationalPoint/FR0000002651",
+    lon: 3.5,
+    lat: 50.3,
+    station: { qid: "Q1", wifi: "free", matchedBy: "primary-location-code", matchedValue: "FR02494" },
+  });
+});
+
+test("the Europe-wide list follows the countries' order", () => {
+  const countries = COUNTRIES.filter((c) => ["FR", "LU"].includes(c.code));
+  const entry = (country: string, name: string) => ({
+    country,
+    primaryLocationCode: `${country}1`,
+    uopid: `${country}0001`,
+    name,
+    rinfUri: "x",
+    station: { qid: "Q1", matchedBy: "primary-location-code" as const, matchedValue: "x" },
+  });
+  const free = (n: number) => new Map([["free" as const, new Set(Array.from({ length: n }, (_, i) => `id${i}`))]]);
+  const summary = buildWifiSummary(
+    [
+      { country: countries.find((c) => c.code === "LU")!, stations: free(1), wikidata: new Map(), freeStations: [entry("LU", "Belval")] },
+      { country: countries.find((c) => c.code === "FR")!, stations: free(2), wikidata: new Map(), freeStations: [entry("FR", "A"), entry("FR", "B")] },
+    ],
+    "SELECT …",
+    "2026-12-31T00:00:00.000Z",
+  );
+  // France has more, so it comes first, in the table and in the list.
+  assert.deepEqual(summary.countries.map((c) => c.code), ["FR", "LU"]);
+  assert.deepEqual(summary.freeStations.map((s) => s.name), ["A", "B", "Belval"]);
 });
 
 test("the Wi-Fi queries cover every RINF country and only look up code-shaped values", () => {
@@ -147,6 +205,8 @@ test("the Wi-Fi queries cover every RINF country and only look up code-shaped va
   assert.ok(rinf);
   assert.match(rinf, /"FR02494"/);
   assert.match(rinf, /"FR0000002651"/);
+  // The point's English name, for the Europe-wide list.
+  assert.match(rinf, /MIN\(\?opNameX\) AS \?opName/);
   assert.doesNotMatch(rinf, /DROP|x"y/);
   assert.equal(buildPrimaryLocationsByCodeQuery("FR", ["not a code"], []), null);
 });
@@ -171,4 +231,11 @@ test("a primary location shared by two points is a station through its station p
   assert.deepEqual([...counted].map(([v, codes]) => [v, [...codes]]), [["free", ["FR08165"]]]);
   // Referenced by the junction alone, it isn't a station.
   assert.equal(countStationsByWifi(results([row("FR0000001897", "80")]), index).size, 0);
+  // Listed through its station point, not the junction.
+  const listed = listStations(
+    matchStations(results([row("FR0000001897", "80"), row("FR0000002651", "10")]), index),
+    "free",
+    COUNTRIES.find((c) => c.code === "FR")!,
+  );
+  assert.deepEqual(listed.map((s) => [s.uopid, s.station.qid]), [["FR0000002651", "Q10"]]);
 });

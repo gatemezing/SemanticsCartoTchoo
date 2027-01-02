@@ -10,7 +10,7 @@ import {
 } from "./mapping.js";
 import { buildStationsQuery, buildStructuresQuery, buildWifiStationsQuery, type StructureKind } from "./queries.js";
 import { mapWikidataStructures, type StructureCandidate } from "./structures.js";
-import { buildWifiSummary, countStationsByWifi, lookupKeys, partitionWifiStations } from "./wifiSummary.js";
+import { buildWifiSummary, byWifi, listStations, lookupKeys, matchStations, partitionWifiStations } from "./wifiSummary.js";
 import { runSparqlSelect, type SparqlJsonResults } from "../sparql/client.js";
 import { buildPrimaryLocationsByCodeQuery } from "../sparql/queries.js";
 
@@ -115,8 +115,13 @@ export function getWifiSummary(): Promise<WifiSummary> {
         if (!part) return { country, stations: new Map(), wikidata: new Map() };
         const { plCodes, uopids } = lookupKeys(part.index);
         const rinfQuery = buildPrimaryLocationsByCodeQuery(country.code, plCodes, uopids);
-        const stations = rinfQuery ? countStationsByWifi(await runSparqlSelect(rinfQuery), part.index) : new Map();
-        return { country, stations, wikidata: part.wikidata };
+        const matches = rinfQuery ? matchStations(await runSparqlSelect(rinfQuery), part.index) : new Map();
+        return {
+          country,
+          stations: byWifi(matches),
+          wikidata: part.wikidata,
+          freeStations: listStations(matches, "free", country),
+        };
       }),
     );
     return buildWifiSummary(perCountry, query, new Date().toISOString());
