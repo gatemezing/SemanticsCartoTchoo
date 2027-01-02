@@ -114,7 +114,7 @@ export function mapWikidataStations(
 }
 
 /** Distance in km, equirectangular: exact enough at a 1 km threshold. */
-function distanceKm([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
+export function distanceKm([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
   const x = (lon2 - lon1) * 111.32 * Math.cos(((lat1 + lat2) / 2) * (Math.PI / 180));
   const y = (lat2 - lat1) * 110.574;
   return Math.hypot(x, y);

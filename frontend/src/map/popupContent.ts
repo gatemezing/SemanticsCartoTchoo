@@ -244,7 +244,10 @@ function entityRow(label: string, iri: string, text: string): HTMLElement {
 /** Always shows a reference back to the parent operational point — both as
  *  text and as a working link to that point's own RINF record — since a
  *  primary location only makes sense in relation to the point it belongs
- *  to (an operational point can have zero, one, or several of these). */
+ *  to (an operational point can have zero, one, or several of these). When
+ *  several current points share the primary location, the others are
+ *  listed too: the one described is chosen by the backend (see
+ *  PrimaryLocationProperties.operationalPointUopid). */
 export function buildPrimaryLocationPopup(
   rawProperties: Record<string, unknown>,
   onExplore: (iri: string) => void,
@@ -255,6 +258,8 @@ export function buildPrimaryLocationPopup(
     operationalPointUopid: rawProperties.operationalPointUopid as string,
     operationalPointName: parseMaybeJson(rawProperties.operationalPointName),
     operationalPointRinfUri: rawProperties.operationalPointRinfUri as string,
+    operationalPointType: rawProperties.operationalPointType as string | undefined,
+    otherOperationalPoints: parseMaybeJson(rawProperties.otherOperationalPoints),
     positionFrom:
       rawProperties.positionFrom === "operational-point" ? "operational-point" : "primary-location",
     wikidata: parseMaybeJson(rawProperties.wikidata),
@@ -270,13 +275,24 @@ export function buildPrimaryLocationPopup(
   title.textContent = `Primary location ${props.primaryLocationCode}`;
   container.appendChild(title);
 
+  const pointText = (name: FieldValue<string>, uopid: string, type: string | undefined) =>
+    `${fieldValueLabel(name)} (${uopid}${type ? `, ${type}` : ""})`;
   container.appendChild(
     row(
       "Operational point",
-      `${fieldValueLabel(props.operationalPointName)} (${props.operationalPointUopid})`,
+      pointText(props.operationalPointName, props.operationalPointUopid, props.operationalPointType),
       false,
     ),
   );
+  if (props.otherOperationalPoints?.length) {
+    container.appendChild(
+      row(
+        "Also the primary location of",
+        props.otherOperationalPoints.map((op) => pointText(op.name, op.uopid, op.type)).join("; "),
+        false,
+      ),
+    );
+  }
   if (props.positionFrom === "operational-point") {
     container.appendChild(
       row("Position", "its operational point's (no geometry of its own in RINF)", true),
